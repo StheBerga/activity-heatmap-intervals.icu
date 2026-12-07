@@ -73,6 +73,7 @@ def save(path, payload):
 
 def encode_polyline(points):
     out, prev_lat, prev_lon = [], 0, 0
+
     def enc(n):
         n = ~(n << 1) if n < 0 else n << 1
         chars = []
@@ -81,6 +82,7 @@ def encode_polyline(points):
             n >>= 5
         chars.append(chr(n + 63))
         return "".join(chars)
+
     for lat, lon in points:
         lat, lon = round(lat * 1e5), round(lon * 1e5)
         out.extend((enc(lat - prev_lat), enc(lon - prev_lon)))
@@ -116,6 +118,18 @@ def map_is_due(record, retry_days):
         return datetime.now(timezone.utc) - when >= timedelta(days=retry_days)
     except ValueError:
         return True
+
+
+def activities_due_for_map(activities, maps, retry_days):
+    """Return all retained GPS-capable activities whose map is missing or due."""
+    due = []
+    for activity in activities.values():
+        if "latlng" not in (activity.get("stream_types") or []):
+            continue
+        activity_id = str(activity["id"])
+        if map_is_due(maps.get(activity_id), retry_days):
+            due.append(activity)
+    return due
 
 
 def fetch_map(session, activity_id):
@@ -161,15 +175,24 @@ def sync(data_dir, oldest, newest, retry_days):
 
     activities.update(fetched)
     eligible = [a for a in fetched.values() if "latlng" in (a.get("stream_types") or [])]
-    LOG.info("Fetched %d activities; %d advertise latlng GPS streams", len(fetched), len(eligible))
+    due_maps = activities_due_for_map(activities, maps, retry_days)
+    LOG.info(
+        "Fetched %d activities; %d advertise latlng GPS streams; %d maps due "
+        "for retrieval/retry across the retained dataset",
+        len(fetched), len(eligible), len(due_maps)
+    )
 
-    for activity in eligible:
+    # Retry maps for the complete retained activity collection, not only the
+    # most recent activity-query window. This allows old failed requests to
+    # recover on a later scheduled run.
+    for activity in due_maps:
         aid = str(activity["id"])
-        if map_is_due(maps.get(aid), retry_days):
-            maps[aid] = fetch_map(session, aid)
-            time.sleep(0.12)
+        maps[aid] = fetch_map(session, aid)
+        time.sleep(0.12)
 
-    for activity in fetched.values():
+    # Keep one explicit map-status record for every activity, including
+    # activities that have never advertised GPS coordinates.
+    for activity in activities.values():
         aid = str(activity["id"])
         if "latlng" not in (activity.get("stream_types") or []) and aid not in maps:
             maps[aid] = {"id": aid, "status": "no_gps_stream", "attempted_at": now(),
