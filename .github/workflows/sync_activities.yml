@@ -1,0 +1,71 @@
+name: Sync Intervals.icu activities
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      oldest:
+        description: "Start date for the activity sync (YYYY-MM-DD)"
+        required: false
+        default: "2025-01-01"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intervals-activity-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out collector
+        uses: actions/checkout@v4
+
+      - name: Check out private activity data
+        uses: actions/checkout@v4
+        with:
+          repository: StheBerga/running-heatmap-data
+          ref: main
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: private-data
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Synchronise activity data
+        env:
+          INTERVALS_API_KEY: ${{ secrets.INTERVALS_API_KEY }}
+        run: |
+          OLDEST="${{ inputs.oldest }}"
+          if [ -z "$OLDEST" ]; then OLDEST="2025-01-01"; fi
+          python -m src.sync_intervals \
+            --data-dir private-data/data \
+            --oldest "$OLDEST"
+
+      - name: Validate JSON datasets
+        run: |
+          python -m json.tool private-data/data/activities.json > /dev/null
+          python -m json.tool private-data/data/activity_maps.json > /dev/null
+
+      - name: Commit updated datasets
+        working-directory: private-data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/activities.json data/activity_maps.json
+          if git diff --cached --quiet; then
+            echo "No activity data changes."
+          else
+            git commit -m "Update Intervals.icu activity datasets"
+            git push
+          fi
