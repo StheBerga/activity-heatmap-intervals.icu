@@ -1,6 +1,14 @@
 name: Sync Intervals.icu activities
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/sync_activities.yml"
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
@@ -49,7 +57,7 @@ jobs:
         env:
           INTERVALS_API_KEY: ${{ secrets.INTERVALS_API_KEY }}
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "push" ]; then
             OLDEST="$(date -u -d '30 days ago' +%F)"
           else
             OLDEST="${{ inputs.oldest }}"
@@ -61,8 +69,40 @@ jobs:
 
       - name: Validate JSON datasets
         run: |
-          python -m json.tool private-data/data/activities.json > /dev/null
-          python -m json.tool private-data/data/activity_maps.json > /dev/null
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          activities = json.loads(Path("private-data/data/activities.json").read_text())
+          maps = json.loads(Path("private-data/data/activity_maps.json").read_text())
+
+          activity_rows = activities.get("activities")
+          map_rows = maps.get("maps")
+          assert isinstance(activity_rows, list), "activities must be an array"
+          assert isinstance(map_rows, list), "maps must be an array"
+          assert activities.get("activity_count") == len(activity_rows), "activity_count mismatch"
+          assert maps.get("map_count") == len(map_rows), "map_count mismatch"
+
+          activity_ids = [str(row["id"]) for row in activity_rows]
+          map_ids = [str(row["id"]) for row in map_rows]
+          assert len(activity_ids) == len(set(activity_ids)), "duplicate activity IDs"
+          assert len(map_ids) == len(set(map_ids)), "duplicate map IDs"
+          assert set(activity_ids) == set(map_ids), "activity/map IDs do not match"
+
+          allowed_statuses = {"available", "empty_map", "error", "no_gps_stream"}
+          status_by_id = {str(row["id"]): row for row in map_rows}
+          for activity in activity_rows:
+              activity_id = str(activity["id"])
+              map_record = status_by_id[activity_id]
+              assert map_record.get("status") in allowed_statuses, f"invalid map status for {activity_id}"
+              if "latlng" in (activity.get("stream_types") or []):
+                  assert map_record.get("status") != "no_gps_stream", f"GPS advertised but not queried for {activity_id}"
+              if map_record.get("status") == "available":
+                  assert map_record.get("point_count", 0) >= 2, f"too few points for {activity_id}"
+                  assert map_record.get("summary_polyline"), f"missing polyline for {activity_id}"
+
+          print(f"Validated {len(activity_rows)} activities and {len(map_rows)} map records.")
+          PY
 
       - name: Commit updated datasets
         working-directory: private-data
