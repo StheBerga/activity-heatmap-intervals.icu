@@ -88,7 +88,7 @@ def encode_polyline(points):
     return "".join(out)
 
 
-def coordinates(payload):
+def extract_coordinates(payload):
     raw = payload.get("latlngs", []) if isinstance(payload, dict) else []
     result = []
     for p in raw if isinstance(raw, list) else []:
@@ -108,7 +108,6 @@ def map_is_due(record, retry_days):
         return True
     if record.get("status") == "no_gps_stream":
         return True
-        return False
     attempted = record.get("attempted_at")
     if not attempted:
         return True
@@ -123,7 +122,7 @@ def fetch_map(session, activity_id):
     stamp = now()
     try:
         data = get_json(session, f"/activity/{quote(activity_id, safe='')}/map")
-        points = coordinates(data)
+        points = extract_coordinates(data)
         if len(points) < 2:
             return {"id": activity_id, "status": "empty_map", "attempted_at": stamp,
                     "point_count": len(points), "start_latlng": None,
