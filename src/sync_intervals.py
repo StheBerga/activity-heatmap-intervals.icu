@@ -110,6 +110,10 @@ def map_is_due(record, retry_days):
         return True
     if record.get("status") == "no_gps_stream":
         return True
+    # Successful route data is immutable unless the activity's GPS stream
+    # metadata changes; avoid repeatedly downloading large maps.
+    if record.get("status") == "available":
+        return False
     attempted = record.get("attempted_at")
     if not attempted:
         return True
