@@ -1,1 +1,0 @@
-One-time marker to start the initial Intervals.icu history backfill. This file is not data.
