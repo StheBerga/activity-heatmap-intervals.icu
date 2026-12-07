@@ -1,6 +1,11 @@
 name: Sync Intervals.icu activities
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/dispatch-backfill.txt"
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
@@ -46,11 +51,11 @@ jobs:
         env:
           INTERVALS_API_KEY: ${{ secrets.INTERVALS_API_KEY }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            OLDEST="$(date -u -d '30 days ago' +%F)"
+          else
             OLDEST="${{ inputs.oldest }}"
             if [ -z "$OLDEST" ]; then OLDEST="2025-01-01"; fi
-          else
-            OLDEST="$(date -u -d '30 days ago' +%F)"
           fi
           python -m src.sync_intervals \
             --data-dir private-data/data \
