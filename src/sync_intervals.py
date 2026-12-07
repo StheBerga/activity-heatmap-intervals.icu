@@ -104,9 +104,10 @@ def coordinates(payload):
 
 
 def map_is_due(record, retry_days):
-    if record is None or record.get("status") == "no_gps_stream":
+    if record is None:
+        return True
+    if record.get("status") == "no_gps_stream":
         return False
-    if record.get("status") == "available":
         return False
     attempted = record.get("attempted_at")
     if not attempted:
