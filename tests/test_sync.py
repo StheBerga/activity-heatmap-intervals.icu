@@ -32,6 +32,15 @@ class MapRetryTests(unittest.TestCase):
 
         self.assertEqual([x["id"] for x in due], ["old-gps"])
 
+    def test_successful_map_is_not_re_fetched_even_if_old(self):
+        record = {
+            "id": "activity",
+            "status": "available",
+            "attempted_at": "2000-01-01T00:00:00Z",
+        }
+
+        self.assertFalse(map_is_due(record, retry_days=7))
+
     def test_missing_map_is_due(self):
         activities = {
             "missing": {"id": "missing", "stream_types": ["time", "latlng"]}
