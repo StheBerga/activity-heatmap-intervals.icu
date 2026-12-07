@@ -50,7 +50,7 @@ jobs:
             OLDEST="${{ inputs.oldest }}"
             if [ -z "$OLDEST" ]; then OLDEST="2025-01-01"; fi
           else
-            OLDEST="$(date -u -d \"30 days ago\" +%F)"
+            OLDEST="$(date -u -d '30 days ago' +%F)"
           fi
           python -m src.sync_intervals \
             --data-dir private-data/data \
