@@ -1,11 +1,6 @@
 name: Sync Intervals.icu activities
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/dispatch-backfill.txt"
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
