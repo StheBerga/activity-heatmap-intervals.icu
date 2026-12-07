@@ -42,9 +42,12 @@ A separate collection keyed by activity `id`. Each map record includes:
 - `attempted_at` and `point_count`;
 - `start_latlng`, `end_latlng` and `summary_polyline` when available.
 
-Successful maps are not fetched again. Failed/empty requests are eligible for
-retry after seven days. An activity previously marked as having no GPS stream
-is checked again if a later API response advertises `latlng`.
+Maps with status `available` are retained and are not downloaded again.
+Missing maps and failed/empty map requests are eligible for retry after seven
+days. The retry scan covers the complete retained activity history, not only
+the most recent activity-query window. An activity previously marked as having
+no GPS stream is checked again if a refreshed activity record later advertises
+`latlng`.
 
 GPS coordinates and polylines are personal activity data: keep the destination
 repository private.
@@ -96,6 +99,7 @@ src/
   sync_intervals.py
 tests/
   test_polyline.py
+  test_sync.py
 .github/
   workflows/
     sync_activities.yml
