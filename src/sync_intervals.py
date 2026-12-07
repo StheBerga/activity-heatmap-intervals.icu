@@ -107,7 +107,7 @@ def map_is_due(record, retry_days):
     if record is None:
         return True
     if record.get("status") == "no_gps_stream":
-        return False
+        return True
         return False
     attempted = record.get("attempted_at")
     if not attempted:
