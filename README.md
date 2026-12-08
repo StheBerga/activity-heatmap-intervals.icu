@@ -29,10 +29,9 @@ are summed together, and all activity types are included.
   activity duration with recording gaps longer than 30 seconds removed.
 
 The additional intervals_load metric uses Intervals.icu's icu_training_load
-field. Daily values are summed without rescaling and rendered with cumulative
-intensity boundaries of 0.5, 25, 50 and 75. Its SVGs use separate filenames,
-so the timer-time heatmap remains unchanged. Quilt accepts successive interval
-widths, so the renderer receives 0.5,24.5,25,25 to produce those boundaries.
+field. Daily values are summed without rescaling and rendered using the
+explicit Quilt steps values 0.5, 25, 50 and 75. Its SVGs use separate
+filenames, so the timer-time heatmap remains unchanged.
 
 ## Architecture
 
@@ -105,7 +104,7 @@ python -m src.render_heatmap /tmp/daily-activities.csv \
 ~~~
 
 To generate an Intervals.icu-load heatmap locally, use --metric intervals_load
-and render with --label "Intervals.icu load" and --steps 0.5,24.5,25,25.
+and render with --label "Intervals.icu load" and --steps 0.5,25,50,75.
 The summary JSON option is available only for timer time.
 
 ## Privacy
