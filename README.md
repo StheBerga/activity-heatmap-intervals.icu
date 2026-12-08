@@ -1,113 +1,112 @@
-# Intervals.icu activity data sync
+# Intervals.icu activity heatmap
 
-A Python collector for Intervals.icu activity summaries and route maps. The
-collector code lives here; activity-level data and GPS-derived route data are
-written only to the private
-[StheBerga/running-heatmap-data](https://github.com/StheBerga/running-heatmap-data)
-repository.
+A GitHub-style calendar heatmap generated from activity summaries collected by
+Intervals.icu. It mirrors the public output of the
+[original activity-heatmap repository](https://github.com/StheBerga/activity-heatmap),
+while using the JSON-based collection pipeline in this repository.
 
-## Data flow
+![Activity heatmap dark](activity-heatmap-dark.svg)
+![Activity heatmap light](activity-heatmap-light.svg)
 
-1. Query the Intervals.icu activity endpoint in monthly date windows.
-2. Upsert activity records by their Intervals.icu `id`.
-3. For activities whose `stream_types` contains `latlng`, query the activity
-   map endpoint and encode its coordinates as a Google encoded polyline.
-4. Save map retrieval status separately, so a failed map request can be retried
-   without re-downloading every successful route.
-5. Commit both JSON datasets to the private data repository.
+## What the default heatmap shows
 
-The collector preserves activity summary fields as returned by Intervals.icu:
-field names, values, booleans, nulls and units are not normalised or converted.
-It does not calculate heatmap-specific daily summaries.
+Each square represents one Europe/Rome calendar day. Its intensity reflects
+the total timer-active activity duration for that date. Multiple activities
+are summed together, and all activity types are included.
 
-## Private output datasets
+- Source field: Intervals.icu icu_recording_time, in seconds.
+- Daily values are divided by 3600 and passed to Quilt as decimal hours.
+- The displayed range is a rolling 365-calendar-day window, including today.
+- The SVG is rendered with Quilt using the project-owned five-color palettes
+  and fixed 0.5-hour intensity steps.
+- The moving_time API field is not used for this default metric: Intervals.icu
+  defines it as time spent moving, whereas icu_recording_time is the recorded
+  activity duration with recording gaps longer than 30 seconds removed.
 
-The workflow writes these files under `data/` in the private repository.
+The aggregator also supports a daily training_load metric using
+icu_training_load. It can be selected when manually dispatching the heatmap
+workflow; its output is written to separate SVG filenames so the default
+timer-time heatmap remains unchanged.
 
-### `activities.json`
+## Architecture
 
-A versioned envelope containing:
-- `schema_version`, `source`, `generated_at`, `timezone` and the sync
-  `window`;
-- `activity_count`;
-- `activities`, the original API activity objects.
+The data collector and heatmap renderer are independent stages:
 
-Activities are keyed by `id` during upsert and emitted in chronological order.
-Records outside the requested sync window are retained.
+1. The existing Sync Intervals.icu activities workflow updates
+   activities.json and activity_maps.json in the private
+   StheBerga/running-heatmap-data repository.
+2. On successful completion of that sync workflow, this repository checks out
+   only the private activities.json file.
+3. The daily aggregator groups records by start_date_local and sums the
+   chosen metric. GPS/map data is not read by the heatmap stage.
+4. Quilt generates the light and dark SVG files.
+5. The SVGs are committed to this public repository. A zero-filled daily
+   timer-time JSON summary is separately committed to the private repository
+   as data/activity_data_intervals.json.
 
-### `activity_maps.json`
+The existing private data/activity_data.json file is not overwritten. This
+allows the original heatmap and the Intervals.icu-based mirror to coexist while
+you compare their output.
 
-A separate collection keyed by activity `id`. Each map record includes:
-- `status`: `available`, `empty_map`, `error` or `no_gps_stream`;
-- `attempted_at` and `point_count`;
-- `start_latlng`, `end_latlng` and `summary_polyline` when available.
+See [the architecture and privacy notes](docs/ARCHITECTURE.md) and the
+[daily JSON contract](docs/JSON_DATA.md).
 
-Maps with status `available` are retained and are not downloaded again.
-Missing maps and failed/empty map requests are eligible for retry after seven
-days. The retry scan covers the complete retained activity history, not only
-the most recent activity-query window. An activity previously marked as having
-no GPS stream is checked again if a refreshed activity record later advertises
-`latlng`.
+## Repository secrets
 
-GPS coordinates and polylines are personal activity data: keep the destination
-repository private.
-
-## First run
-
-Add these **Actions secrets** to this repository:
+Configure this Actions secret in this repository:
 
 | Secret | Purpose |
 | --- | --- |
-| `INTERVALS_API_KEY` | Intervals.icu API key |
-| `DATA_REPO_TOKEN` | Fine-grained GitHub token with Contents read/write access to `StheBerga/running-heatmap-data` |
+| DATA_REPO_TOKEN | Fine-grained GitHub token with Contents read/write access to StheBerga/running-heatmap-data |
 
-Then open **Actions → Sync Intervals.icu activities → Run workflow** and keep
-the default oldest date (`2025-01-01`) for the initial backfill. The backfill
-queries one calendar month at a time to avoid relying on a single large API
-response.
+The workflow uses the automatically provided GITHUB_TOKEN to update SVGs
+in this public repository. The private token is used only to read the private
+activity dataset and publish the derived daily summary to the private repo.
 
-Scheduled runs execute daily and query a rolling 30-day window. Existing
-activity IDs are updated in place; records older than the rolling window remain
-in the dataset.
-
-## Run locally
+## Local development
 
 Python 3.11+ is recommended.
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+Install the collector and renderer dependencies:
 
-export INTERVALS_API_KEY="your-api-key"
-python -m src.sync_intervals --data-dir ./data --oldest 2025-01-01
-```
+~~~bash
+python -m pip install -r requirements.txt -r requirements-heatmap.txt
+~~~
 
-Local runs only write JSON files into the selected data directory. They do not
-commit or upload data.
+Run the tests:
 
-Run the unit tests with:
-
-```bash
+~~~bash
 python -m unittest discover -s tests -v
-```
+~~~
 
-## Repository structure
+Generate the default timer-time daily dataset and SVG locally:
 
-```text
-src/
-  sync_intervals.py
-tests/
-  test_polyline.py
-  test_sync.py
-.github/
-  workflows/
-    sync_activities.yml
-requirements.txt
-```
+~~~bash
+python -m src.aggregate_activities \
+  --input /path/to/activities.json \
+  --output-csv /tmp/daily-activities.csv \
+  --summary-json /tmp/activity_data_intervals.json \
+  --timezone Europe/Rome \
+  --metric timer_time
 
-## Privacy boundary
+python -m src.render_heatmap /tmp/daily-activities.csv \
+  --timezone Europe/Rome \
+  --theme stheberga-dark \
+  --label "Activity time (hours)" \
+  --week-start monday \
+  --steps 0.5 \
+  --output /tmp/activity-heatmap-dark.svg
+~~~
 
-This repository contains code only. Never commit API keys, activity-level
-metadata, GPS coordinates, or route polylines here. The private data repository
-is the sole storage destination for those datasets.
+For daily training load, use --metric training_load in the aggregator and
+render the resulting CSV with --label "Daily training load" and suitable
+intensity steps. The summary JSON option is available only for timer time.
+
+## Privacy
+
+The private activity dataset contains activity-level metadata. The separate
+GPS map dataset contains route coordinates and encoded polylines. Neither is
+copied into this public repository. Only the two timer-time SVGs are published
+by the automatic workflow; manually requested training-load SVGs are also
+public when generated on the default branch. The daily summary JSON remains
+in the private data repository.
