@@ -1,6 +1,14 @@
 name: Generate activity heatmap
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "requirements*.txt"
+      - ".github/workflows/generate_heatmap.yml"
   workflow_run:
     workflows:
       - Sync Intervals.icu activities
