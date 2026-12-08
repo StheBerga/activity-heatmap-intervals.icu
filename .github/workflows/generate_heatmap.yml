@@ -163,6 +163,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main
           for metric in $METRICS; do
             if [ "$metric" = "timer_time" ]; then
               PREFIX="activity-heatmap"
