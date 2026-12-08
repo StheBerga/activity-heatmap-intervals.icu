@@ -163,7 +163,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git pull --rebase origin main
           for metric in $METRICS; do
             if [ "$metric" = "timer_time" ]; then
               PREFIX="activity-heatmap"
@@ -176,6 +175,7 @@ jobs:
             echo "Heatmaps are unchanged."
           else
             git commit -m "Update Intervals.icu activity heatmaps ($METRICS)"
+            git pull --rebase origin main
             git push origin HEAD:main
           fi
 
