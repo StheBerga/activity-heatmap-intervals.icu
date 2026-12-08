@@ -1,0 +1,168 @@
+name: Generate activity heatmap
+
+on:
+  workflow_run:
+    workflows:
+      - Sync Intervals.icu activities
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      metric:
+        description: Metric to render
+        required: true
+        type: choice
+        default: timer_time
+        options:
+          - timer_time
+          - training_load
+
+permissions:
+  contents: write
+
+concurrency:
+  group: intervals-icu-heatmap
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out heatmap code
+        uses: actions/checkout@v4
+
+      - name: Check out private Intervals.icu datasets
+        uses: actions/checkout@v4
+        with:
+          repository: StheBerga/running-heatmap-data
+          ref: main
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: private-data
+          persist-credentials: true
+          sparse-checkout: |
+            data/activities.json
+            data/activity_data_intervals.json
+          sparse-checkout-cone-mode: false
+
+      - name: Verify private activity data
+        run: |
+          test -s private-data/data/activities.json || {
+            echo "::error::Private data/activities.json is missing."
+            exit 1
+          }
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-heatmap.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-heatmap.txt
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Aggregate daily activity values
+        id: aggregate
+        env:
+          REQUESTED_METRIC: ${{ github.event.inputs.metric || 'timer_time' }}
+        run: |
+          if [ "$REQUESTED_METRIC" = "timer_time" ]; then
+            python -m src.aggregate_activities \
+              --input private-data/data/activities.json \
+              --output-csv "$RUNNER_TEMP/daily-activities.csv" \
+              --summary-json "$RUNNER_TEMP/activity_data_intervals.json" \
+              --timezone Europe/Rome \
+              --metric timer_time
+          elif [ "$REQUESTED_METRIC" = "training_load" ]; then
+            python -m src.aggregate_activities \
+              --input private-data/data/activities.json \
+              --output-csv "$RUNNER_TEMP/daily-activities.csv" \
+              --timezone Europe/Rome \
+              --metric training_load
+          else
+            echo "::error::Unsupported metric: $REQUESTED_METRIC"
+            exit 1
+          fi
+          echo "METRIC=$REQUESTED_METRIC" >> "$GITHUB_ENV"
+          echo "metric=$REQUESTED_METRIC" >> "$GITHUB_OUTPUT"
+
+      - name: Select metric-specific render settings
+        run: |
+          if [ "$METRIC" = "timer_time" ]; then
+            echo "HEATMAP_LABEL=Activity time (hours)" >> "$GITHUB_ENV"
+            echo "HEATMAP_STEPS=0.5" >> "$GITHUB_ENV"
+            echo "HEATMAP_PREFIX=activity-heatmap" >> "$GITHUB_ENV"
+          else
+            echo "HEATMAP_LABEL=Daily training load" >> "$GITHUB_ENV"
+            echo "HEATMAP_STEPS=33,14,17,17" >> "$GITHUB_ENV"
+            echo "HEATMAP_PREFIX=activity-training-load-heatmap" >> "$GITHUB_ENV"
+          fi
+
+      - name: Render light heatmap
+        run: |
+          python -m src.render_heatmap "$RUNNER_TEMP/daily-activities.csv" \
+            --timezone Europe/Rome \
+            --theme stheberga-light \
+            --label "$HEATMAP_LABEL" \
+            --week-start monday \
+            --steps "$HEATMAP_STEPS" \
+            --output "$GITHUB_WORKSPACE/$HEATMAP_PREFIX-light.svg"
+          test -s "$HEATMAP_PREFIX-light.svg"
+          grep -q '<svg' "$HEATMAP_PREFIX-light.svg"
+
+      - name: Render dark heatmap
+        run: |
+          python -m src.render_heatmap "$RUNNER_TEMP/daily-activities.csv" \
+            --timezone Europe/Rome \
+            --theme stheberga-dark \
+            --label "$HEATMAP_LABEL" \
+            --week-start monday \
+            --steps "$HEATMAP_STEPS" \
+            --output "$GITHUB_WORKSPACE/$HEATMAP_PREFIX-dark.svg"
+          test -s "$HEATMAP_PREFIX-dark.svg"
+          grep -q '<svg' "$HEATMAP_PREFIX-dark.svg"
+
+      - name: Publish timer-time JSON to the private data repository
+        if: github.ref == 'refs/heads/main' && steps.aggregate.outputs.metric == 'timer_time'
+        working-directory: private-data
+        run: |
+          cp "$RUNNER_TEMP/activity_data_intervals.json" data/activity_data_intervals.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- data/activity_data_intervals.json
+          if git diff --cached --quiet; then
+            echo "Private daily summary is unchanged."
+          else
+            git commit -m "Update Intervals.icu daily activity summary"
+            git push origin HEAD:main
+          fi
+
+      - name: Publish SVG heatmaps
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$HEATMAP_PREFIX-light.svg" "$HEATMAP_PREFIX-dark.svg"
+          if git diff --cached --quiet; then
+            echo "Heatmaps are unchanged."
+          else
+            git commit -m "Update Intervals.icu activity heatmaps ($METRIC)"
+            git push origin HEAD:main
+          fi
+
+      - name: Remove temporary daily summaries
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/daily-activities.csv"
+          rm -f "$RUNNER_TEMP/activity_data_intervals.json"
