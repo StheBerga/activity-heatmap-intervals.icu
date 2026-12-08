@@ -123,9 +123,7 @@ jobs:
               PREFIX="activity-heatmap"
             else
               LABEL="Intervals.icu load"
-              # Quilt takes interval widths, so these yield cumulative
-              # boundaries of 0.5, 25, 50 and 75.
-              STEPS="0.5,24.5,25,25"
+              STEPS="0.5,25,50,75"
               PREFIX="activity-intervals-load-heatmap"
             fi
 
