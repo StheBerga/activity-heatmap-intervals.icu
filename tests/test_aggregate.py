@@ -65,6 +65,22 @@ class AggregateActivitiesTests(unittest.TestCase):
         self.assertEqual(skipped, 1)
         self.assertEqual(in_window, 3)
 
+    def test_intervals_load_is_summed_and_missing_values_are_skipped(self):
+        totals, skipped, in_window = aggregate_activities(
+            self.activities, date(2026, 12, 1), date(2026, 12, 2), "intervals_load"
+        )
+        self.assertEqual(totals[date(2026, 12, 1)], 55)
+        self.assertNotIn(date(2026, 12, 2), totals)
+        self.assertEqual(skipped, 1)
+        self.assertEqual(in_window, 3)
+
+    def test_training_load_alias_remains_compatible(self):
+        totals, skipped, in_window = aggregate_activities(
+            self.activities, date(2026, 12, 1), date(2026, 12, 2), "training_load"
+        )
+        self.assertEqual(totals[date(2026, 12, 1)], 55)
+        self.assertEqual((skipped, in_window), (1, 3))
+
     def test_duplicate_activity_ids_are_rejected(self):
         duplicate = self.activities + [self.activities[0]]
         with self.assertRaisesRegex(ValueError, "Duplicate activity id"):

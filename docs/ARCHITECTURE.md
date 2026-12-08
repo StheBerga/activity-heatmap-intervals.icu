@@ -24,19 +24,19 @@ activity-heatmap-intervals.icu GitHub Actions runner
              |
              v
   group by start_date_local (Europe/Rome)
-  sum icu_recording_time (seconds)
-  convert to decimal hours
-             |
-             v
-  daily date,value CSV (temporary)
-             |
-        +----+----+
-        |         |
-        v         v
-   Quilt light  Quilt dark
-        |         |
-        v         v
-   public SVGs in activity-heatmap-intervals.icu
+      |                         |
+      v                         v
+  sum icu_recording_time    sum icu_training_load
+  convert seconds to hours  keep raw load units
+      |                         |
+      v                         v
+  Quilt timer-time          Quilt intervals-load
+  steps: 0.5 h              boundaries: 0.5, 25, 50, 75
+      |                         |
+      +------------+------------+
+                   |
+                   v
+        public light/dark SVGs
 
 Timer-time daily JSON is also written to the private repository as
 data/activity_data_intervals.json.
@@ -51,18 +51,21 @@ original heatmap's FIT timer-time metric than the API moving_time field, which
 represents time spent moving. The aggregator therefore uses icu_recording_time
 and divides the daily sum by 3600 before rendering.
 
-The optional training_load metric sums icu_training_load for each local
-calendar date. It is not part of the automatic daily workflow; it can be
-selected from the workflow_dispatch input for comparison.
+The intervals_load metric sums icu_training_load for each local calendar date
+without rescaling. Quilt's steps argument represents successive interval
+widths, so the workflow passes [0.5, 24.5, 25, 25] to obtain cumulative
+boundaries [0.5, 25, 50, 75]. The first three boundaries separate the four
+positive-load colors; 75 is the nominal upper end of the darkest band.
 
 ## Workflow coordination
 
 The Generate activity heatmap workflow runs after the Sync Intervals.icu
 activities workflow completes successfully on main. This ensures aggregation
-uses the latest private JSON commit. It can also be started manually.
+uses the latest private JSON commit. It can also be started manually to render
+both metrics or either one.
 
 The workflow commits two independent outputs:
-- Public: activity-heatmap-light.svg and activity-heatmap-dark.svg.
+- Public: timer-time and Intervals.icu-load light/dark SVGs.
 - Private: data/activity_data_intervals.json.
 
 The private summary uses a distinct filename so it cannot overwrite the

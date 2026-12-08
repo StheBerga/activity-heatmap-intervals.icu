@@ -2,7 +2,7 @@
 """Aggregate Intervals.icu activity records into a daily heatmap dataset.
 
 The default metric is timer-active duration from icu_recording_time
-(seconds). An optional training_load metric uses icu_training_load.
+(seconds). An optional intervals_load metric uses icu_training_load.
 Only the private activities.json file is read; GPS/map data is not needed.
 """
 from __future__ import annotations
@@ -20,6 +20,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 TIMEZONE = "Europe/Rome"
 METRICS = {
     "timer_time": ("icu_recording_time", 3600.0),
+    "intervals_load": ("icu_training_load", 1.0),
+    # Backwards-compatible alias for earlier CLI usage.
     "training_load": ("icu_training_load", 1.0),
 }
 
@@ -198,7 +200,7 @@ def parse_args() -> argparse.Namespace:
         "--metric",
         choices=tuple(METRICS),
         default="timer_time",
-        help="timer_time uses icu_recording_time in hours; training_load uses icu_training_load.",
+        help="timer_time uses icu_recording_time in hours; intervals_load uses icu_training_load.",
     )
     return parser.parse_args()
 

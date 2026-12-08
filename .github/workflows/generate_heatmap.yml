@@ -14,10 +14,11 @@ on:
         description: Metric to render
         required: true
         type: choice
-        default: timer_time
+        default: both
         options:
+          - both
           - timer_time
-          - training_load
+          - intervals_load
 
 permissions:
   contents: write
@@ -72,69 +73,70 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
-      - name: Aggregate daily activity values
+      - name: Aggregate requested daily metrics
         id: aggregate
         env:
-          REQUESTED_METRIC: ${{ github.event.inputs.metric || 'timer_time' }}
+          REQUESTED_METRIC: ${{ github.event.inputs.metric || 'both' }}
         run: |
-          if [ "$REQUESTED_METRIC" = "timer_time" ]; then
-            python -m src.aggregate_activities \
-              --input private-data/data/activities.json \
-              --output-csv "$RUNNER_TEMP/daily-activities.csv" \
-              --summary-json "$RUNNER_TEMP/activity_data_intervals.json" \
-              --timezone Europe/Rome \
-              --metric timer_time
-          elif [ "$REQUESTED_METRIC" = "training_load" ]; then
-            python -m src.aggregate_activities \
-              --input private-data/data/activities.json \
-              --output-csv "$RUNNER_TEMP/daily-activities.csv" \
-              --timezone Europe/Rome \
-              --metric training_load
-          else
-            echo "::error::Unsupported metric: $REQUESTED_METRIC"
-            exit 1
-          fi
-          echo "METRIC=$REQUESTED_METRIC" >> "$GITHUB_ENV"
-          echo "metric=$REQUESTED_METRIC" >> "$GITHUB_OUTPUT"
+          case "$REQUESTED_METRIC" in
+            both) METRICS="timer_time intervals_load" ;;
+            timer_time) METRICS="timer_time" ;;
+            intervals_load) METRICS="intervals_load" ;;
+            *) echo "::error::Unsupported metric: $REQUESTED_METRIC"; exit 1 ;;
+          esac
 
-      - name: Select metric-specific render settings
-        run: |
-          if [ "$METRIC" = "timer_time" ]; then
-            echo "HEATMAP_LABEL=Activity time (hours)" >> "$GITHUB_ENV"
-            echo "HEATMAP_STEPS=0.5" >> "$GITHUB_ENV"
-            echo "HEATMAP_PREFIX=activity-heatmap" >> "$GITHUB_ENV"
-          else
-            echo "HEATMAP_LABEL=Daily training load" >> "$GITHUB_ENV"
-            echo "HEATMAP_STEPS=33,14,17,17" >> "$GITHUB_ENV"
-            echo "HEATMAP_PREFIX=activity-training-load-heatmap" >> "$GITHUB_ENV"
-          fi
+          for metric in $METRICS; do
+            if [ "$metric" = "timer_time" ]; then
+              python -m src.aggregate_activities \
+                --input private-data/data/activities.json \
+                --output-csv "$RUNNER_TEMP/$metric.csv" \
+                --summary-json "$RUNNER_TEMP/activity_data_intervals.json" \
+                --timezone Europe/Rome \
+                --metric timer_time
+            else
+              python -m src.aggregate_activities \
+                --input private-data/data/activities.json \
+                --output-csv "$RUNNER_TEMP/$metric.csv" \
+                --timezone Europe/Rome \
+                --metric intervals_load
+            fi
+          done
 
-      - name: Render light heatmap
-        run: |
-          python -m src.render_heatmap "$RUNNER_TEMP/daily-activities.csv" \
-            --timezone Europe/Rome \
-            --theme stheberga-light \
-            --label "$HEATMAP_LABEL" \
-            --week-start monday \
-            --steps "$HEATMAP_STEPS" \
-            --output "$GITHUB_WORKSPACE/$HEATMAP_PREFIX-light.svg"
-          test -s "$HEATMAP_PREFIX-light.svg"
-          grep -q '<svg' "$HEATMAP_PREFIX-light.svg"
+          echo "metrics=$METRICS" >> "$GITHUB_OUTPUT"
 
-      - name: Render dark heatmap
+      - name: Render requested heatmaps
+        env:
+          METRICS: ${{ steps.aggregate.outputs.metrics }}
         run: |
-          python -m src.render_heatmap "$RUNNER_TEMP/daily-activities.csv" \
-            --timezone Europe/Rome \
-            --theme stheberga-dark \
-            --label "$HEATMAP_LABEL" \
-            --week-start monday \
-            --steps "$HEATMAP_STEPS" \
-            --output "$GITHUB_WORKSPACE/$HEATMAP_PREFIX-dark.svg"
-          test -s "$HEATMAP_PREFIX-dark.svg"
-          grep -q '<svg' "$HEATMAP_PREFIX-dark.svg"
+          for metric in $METRICS; do
+            if [ "$metric" = "timer_time" ]; then
+              LABEL="Activity time (hours)"
+              STEPS="0.5"
+              PREFIX="activity-heatmap"
+            else
+              LABEL="Intervals.icu load"
+              # Quilt takes interval widths, so these yield cumulative
+              # boundaries of 0.5, 25, 50 and 75.
+              STEPS="0.5,24.5,25,25"
+              PREFIX="activity-intervals-load-heatmap"
+            fi
+
+            for theme in stheberga-light stheberga-dark; do
+              if [ "$theme" = "stheberga-light" ]; then suffix=light; else suffix=dark; fi
+              python -m src.render_heatmap "$RUNNER_TEMP/$metric.csv" \
+                --timezone Europe/Rome \
+                --theme "$theme" \
+                --label "$LABEL" \
+                --week-start monday \
+                --steps "$STEPS" \
+                --output "$GITHUB_WORKSPACE/$PREFIX-$suffix.svg"
+              test -s "$GITHUB_WORKSPACE/$PREFIX-$suffix.svg"
+              grep -q '<svg' "$GITHUB_WORKSPACE/$PREFIX-$suffix.svg"
+            done
+          done
 
       - name: Publish timer-time JSON to the private data repository
-        if: github.ref == 'refs/heads/main' && steps.aggregate.outputs.metric == 'timer_time'
+        if: github.ref == 'refs/heads/main' && contains(steps.aggregate.outputs.metrics, 'timer_time')
         working-directory: private-data
         run: |
           cp "$RUNNER_TEMP/activity_data_intervals.json" data/activity_data_intervals.json
@@ -150,19 +152,29 @@ jobs:
 
       - name: Publish SVG heatmaps
         if: github.ref == 'refs/heads/main'
+        env:
+          METRICS: ${{ steps.aggregate.outputs.metrics }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- "$HEATMAP_PREFIX-light.svg" "$HEATMAP_PREFIX-dark.svg"
+          for metric in $METRICS; do
+            if [ "$metric" = "timer_time" ]; then
+              PREFIX="activity-heatmap"
+            else
+              PREFIX="activity-intervals-load-heatmap"
+            fi
+            git add -- "$PREFIX-light.svg" "$PREFIX-dark.svg"
+          done
           if git diff --cached --quiet; then
             echo "Heatmaps are unchanged."
           else
-            git commit -m "Update Intervals.icu activity heatmaps ($METRIC)"
+            git commit -m "Update Intervals.icu activity heatmaps ($METRICS)"
             git push origin HEAD:main
           fi
 
       - name: Remove temporary daily summaries
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/daily-activities.csv"
+          rm -f "$RUNNER_TEMP/timer_time.csv"
+          rm -f "$RUNNER_TEMP/intervals_load.csv"
           rm -f "$RUNNER_TEMP/activity_data_intervals.json"

@@ -8,6 +8,11 @@ while using the JSON-based collection pipeline in this repository.
 ![Activity heatmap dark](activity-heatmap-dark.svg)
 ![Activity heatmap light](activity-heatmap-light.svg)
 
+### Intervals.icu load
+
+![Intervals.icu load dark](activity-intervals-load-heatmap-dark.svg)
+![Intervals.icu load light](activity-intervals-load-heatmap-light.svg)
+
 ## What the default heatmap shows
 
 Each square represents one Europe/Rome calendar day. Its intensity reflects
@@ -23,10 +28,11 @@ are summed together, and all activity types are included.
   defines it as time spent moving, whereas icu_recording_time is the recorded
   activity duration with recording gaps longer than 30 seconds removed.
 
-The aggregator also supports a daily training_load metric using
-icu_training_load. It can be selected when manually dispatching the heatmap
-workflow; its output is written to separate SVG filenames so the default
-timer-time heatmap remains unchanged.
+The additional intervals_load metric uses Intervals.icu's icu_training_load
+field. Daily values are summed without rescaling and rendered with cumulative
+intensity boundaries of 0.5, 25, 50 and 75. Its SVGs use separate filenames,
+so the timer-time heatmap remains unchanged. Quilt accepts successive interval
+widths, so the renderer receives 0.5,24.5,25,25 to produce those boundaries.
 
 ## Architecture
 
@@ -98,15 +104,14 @@ python -m src.render_heatmap /tmp/daily-activities.csv \
   --output /tmp/activity-heatmap-dark.svg
 ~~~
 
-For daily training load, use --metric training_load in the aggregator and
-render the resulting CSV with --label "Daily training load" and suitable
-intensity steps. The summary JSON option is available only for timer time.
+To generate an Intervals.icu-load heatmap locally, use --metric intervals_load
+and render with --label "Intervals.icu load" and --steps 0.5,24.5,25,25.
+The summary JSON option is available only for timer time.
 
 ## Privacy
 
 The private activity dataset contains activity-level metadata. The separate
 GPS map dataset contains route coordinates and encoded polylines. Neither is
-copied into this public repository. Only the two timer-time SVGs are published
-by the automatic workflow; manually requested training-load SVGs are also
-public when generated on the default branch. The daily summary JSON remains
+copied into this public repository. Both timer-time and Intervals.icu-load SVGs are published by the automatic
+workflow after a successful sync. The daily summary JSON remains
 in the private data repository.
