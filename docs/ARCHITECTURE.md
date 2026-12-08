@@ -31,7 +31,7 @@ activity-heatmap-intervals.icu GitHub Actions runner
       |                         |
       v                         v
   Quilt timer-time          Quilt intervals-load
-  steps: 0.5 h              boundaries: 0.5, 25, 50, 75
+  steps: 0.5 h              steps: 0.5, 25, 50, 75
       |                         |
       +------------+------------+
                    |
@@ -52,10 +52,8 @@ represents time spent moving. The aggregator therefore uses icu_recording_time
 and divides the daily sum by 3600 before rendering.
 
 The intervals_load metric sums icu_training_load for each local calendar date
-without rescaling. Quilt's steps argument represents successive interval
-widths, so the workflow passes [0.5, 24.5, 25, 25] to obtain cumulative
-boundaries [0.5, 25, 50, 75]. The first three boundaries separate the four
-positive-load colors; 75 is the nominal upper end of the darkest band.
+without rescaling. The Intervals.icu load renderer passes the explicit Quilt
+steps values [0.5, 25, 50, 75].
 
 ## Workflow coordination
 
