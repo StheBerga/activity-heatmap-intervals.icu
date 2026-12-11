@@ -9,10 +9,10 @@ ACTIVITY_DEFAULT_THEME = ACTIVITY_DARK_THEME_NAME
 
 ACTIVITY_THEMES: dict[str, tuple[str, ...]] = {
     ACTIVITY_LIGHT_THEME_NAME: (
-        "#ebedf0", "#c9e3f0", "#a7daf0", "#85d1f0", "#64c8f0"
+        "#ebecf0", "#c4e0f0", "#99d4f0", "#64c7f0", "#45bded"
     ),
     ACTIVITY_DARK_THEME_NAME: (
-        "#161b22", "#294655", "#3d7189", "#509cbc", "#64c8f0"
+        "#161b22", "#304e5f", "#4a88a4", "#64c7f0", "#45bded"
     ),
 }
 
