@@ -123,7 +123,7 @@ jobs:
               PREFIX="activity-heatmap"
             else
               LABEL="Intervals.icu load"
-              STEPS="0.5,25,50,75"
+              STEPS="0.5,50,75,100"
               PREFIX="activity-intervals-load-heatmap"
             fi
 
